@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HealthPulse · Early warning (demo)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#f4f5f6; --surface:#ffffff; --line:#e4e7ea; --line-soft:#eef0f2;
+  --text:#191919; --text-2:#666666; --text-3:#8a8f94;
+  --series-1:#257de0; --series-2:#f47230; --raw:#b4b9be;
+  --st-event:#dc3c3d; --st-warn:#f18a59; --st-watch:#fbb315; --st-ok:#0aac23; --st-lost:#8a8f94;
+  --ok-text:#006c10;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.4}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+.tnum{font-variant-numeric:tabular-nums}
+
+/* top bar */
+.topbar{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.brand h1{margin:0;font-size:18px;letter-spacing:-.01em}
+.brand .sub{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--st-ok);display:inline-block}
+.live-dot.paused{background:var(--st-lost)}
+.spacer{flex:1}
+.clock{text-align:right}
+.clock .t{font-size:20px;font-weight:600}
+.clock .l{font-size:11px;color:var(--text-2)}
+.chip{font-size:12px;color:var(--text-2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--surface)}
+.ctrl{display:flex;gap:6px;align-items:center}
+.btn{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:6px;padding:5px 10px;cursor:pointer}
+.btn:hover{background:var(--line-soft)}
+.btn.on{background:var(--text);color:#fff;border-color:var(--text)}
+
+#loadBanner{display:block;padding:10px 24px;background:#fff6e0;border-bottom:1px solid #e7d3a0;font-size:13px}
+
+/* layout */
+.wrap{padding:20px 24px 12px;display:grid;grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr);gap:20px;align-items:start}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.card-h{padding:14px 16px 10px;border-bottom:1px solid var(--line-soft)}
+.card-h h2{margin:0;font-size:15px}
+.card-h .note{font-size:12px;color:var(--text-2);margin-top:2px}
+
+/* filter chips */
+.filters{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line-soft)}
+.fchip{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:999px;padding:4px 10px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.fchip .n{color:var(--text-2)}
+.fchip.on{background:var(--text);color:#fff;border-color:var(--text)}
+.fchip.on .n{color:#ddd}
+
+/* watchlist */
+.thead,.row{display:grid;grid-template-columns:112px minmax(200px,1.4fr) minmax(150px,1.2fr) 150px 120px;gap:12px;align-items:center;padding:0 16px}
+.thead{font-size:11px;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em;height:30px;border-bottom:1px solid var(--line-soft)}
+.row{min-height:62px;border-bottom:1px solid var(--line-soft);cursor:pointer;border-left:3px solid transparent}
+.row:last-child{border-bottom:none}
+.row:hover{background:#fafbfb}
+.row.s-event{border-left-color:var(--st-event)}
+.row.s-warning{border-left-color:var(--st-warn)}
+.row.s-watch{border-left-color:var(--st-watch)}
+.row.s-lost{background:#fafafa}
+.nm{font-weight:600}
+.sub{font-size:12px;color:var(--text-2)}
+.pt{font-weight:500}
+.pe{font-size:12px;color:var(--text-2)}
+.pe.strong{color:var(--text);font-weight:600}
+.muted{color:var(--text-3)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--line-soft);color:var(--text);white-space:nowrap}
+.pill.s-event{background:#fbe4e4}
+.pill.s-warning{background:#fdeadf}
+.pill.s-watch{background:#fff3d1}
+.pill.s-stable{background:#e3f5e6}
+.pill.s-lost{background:#eceeef}
+.scorecell{display:flex;align-items:center;gap:8px}
+.bar{flex:1;height:6px;border-radius:3px;background:var(--line-soft);overflow:hidden}
+.bar>span{display:block;height:100%;border-radius:3px;background:var(--series-1)}
+.scorecell b{width:26px;text-align:right}
+.empty{padding:24px 16px;color:var(--text-2)}
+
+/* right column */
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line-soft)}
+.stat{background:var(--surface);padding:12px 16px}
+.stat .v{font-size:22px;font-weight:600}
+.stat .k{font-size:12px;color:var(--text-2)}
+.stat .d{font-size:11px;color:var(--text-3);margin-top:2px}
+.logwrap{max-height:430px;overflow:auto}
+.log{display:grid;grid-template-columns:44px 14px 1fr;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line-soft);cursor:pointer}
+.log:hover{background:#fafbfb}
+.log .tm{font-size:12px;color:var(--text-2)}
+.log .tx{font-size:13px}
+.log .sb{font-size:12px;color:var(--text-2)}
+.log.sudden .sb{color:#a32a2b;font-weight:600}
+details.defs{padding:12px 16px}
+details.defs summary{cursor:pointer;font-weight:600;font-size:13px}
+table.defs{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}
+table.defs td,table.defs th{padding:6px 4px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top}
+table.defs th{color:var(--text-2);font-weight:500}
+
+footer{padding:6px 24px 28px;font-size:12px;color:var(--text-2);max-width:1100px}
+
+/* side panel */
+.overlay{position:fixed;inset:0;background:rgba(20,24,28,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.overlay.open{opacity:1;pointer-events:auto}
+.panel{position:fixed;top:0;right:0;bottom:0;width:48vw;min-width:460px;max-width:780px;background:var(--surface);transform:translateX(102%);transition:transform .25s;z-index:21;overflow:auto;box-shadow:-8px 0 24px rgba(0,0,0,.12)}
+.panel.open{transform:none}
+.ph{padding:14px 20px 12px;border-bottom:1px solid var(--line-soft)}
+.ph .back{font:inherit;font-size:12px;color:var(--series-1);background:none;border:none;padding:0;cursor:pointer}
+.ph h3{margin:8px 0 4px;font-size:18px;display:flex;align-items:center;gap:10px}
+.sec{padding:14px 20px;border-bottom:1px solid var(--line-soft)}
+.sec h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2);font-weight:600}
+.headline{font-size:17px;font-weight:600;margin-bottom:4px}
+.hl-sub{font-size:12px;color:var(--text-2)}
+.why{width:100%;border-collapse:collapse;font-size:12.5px}
+.why th{font-weight:500;color:var(--text-2);text-align:left;padding:4px 6px 4px 0;font-size:11px}
+.why td{padding:7px 6px 7px 0;border-top:1px solid var(--line-soft);vertical-align:middle}
+.why .bar{min-width:70px}
+.why .met{font-weight:600}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin:2px 0 6px}
+.lg{display:inline-flex;align-items:center;gap:5px}
+.sw{display:inline-block;width:16px;height:0;border-top:2px solid}
+.sw.dash{border-top-style:dashed}.sw.dot{border-top-style:dotted}
+.cwrap{position:relative;height:150px}
+.cwrap.tall{height:170px}
+.vlabel{display:flex;justify-content:space-between;font-size:12px;margin:12px 0 2px;color:var(--text-2)}
+.vlabel b{color:var(--text)}
+.close-x{margin-left:auto}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <h1>HealthPulse &middot; Early warning</h1>
+    <div class="sub"><span class="live-dot" id="liveDot"></span><span id="liveText">Replaying simulated stream</span></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="chip">Prediction horizon: 30 min</span>
+  <div class="ctrl">
+    <button class="btn" id="btnPlay">Pause</button>
+    <button class="btn" data-speed="1000">1&times;</button>
+    <button class="btn on" data-speed="500">2&times;</button>
+    <button class="btn" data-speed="250">4&times;</button>
+  </div>
+  <div class="clock"><div class="t mono" id="clockT">--:--</div><div class="l">Simulated clock &middot; day 1</div></div>
+</div>
+<div id="loadBanner">Loading simulated stream&hellip;</div>
+
+<div class="wrap">
+  <section class="card">
+    <div class="card-h">
+      <h2>Watchlist</h2>
+      <div class="note">Ranked by how soon a patient is predicted to meet an event definition. Score = how close a combination of vitals is to its event definition, now and projected 30 min ahead.</div>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="thead"><div>State</div><div>Patient</div><div>Predicted event</div><div>Early-warning score</div><div>Last 2 h</div></div>
+    <div id="rows"></div>
+  </section>
+
+  <div style="display:grid;gap:20px">
+    <section class="card">
+      <div class="card-h">
+        <h2>Warning outcomes</h2>
+        <div class="note">Did warnings come before the event? Counts for this scripted demo day, not model performance.</div>
+      </div>
+      <div class="stats" id="stats"></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>Event &amp; warning log</h2><div class="note">Click an entry to open the patient.</div></div>
+      <div class="logwrap" id="log"></div>
+    </section>
+    <section class="card">
+      <details class="defs">
+        <summary>Event definitions used in this demo</summary>
+        <table class="defs">
+          <tr><th>Combination</th><th>Event = smoothed values all beyond</th></tr>
+          <tr><td>Respiratory compromise</td><td>SpO2 &le; 92 and resp. rate &ge; 22</td></tr>
+          <tr><td>Hemodynamic instability</td><td>Systolic BP &le; 105 and HR &ge; 100</td></tr>
+          <tr><td>Hypertensive strain</td><td>Systolic BP &ge; 160 and HR &ge; 100</td></tr>
+          <tr><td>Sepsis-like pattern</td><td>Temp &ge; 38.0 and HR &ge; 100 and resp. rate &ge; 22</td></tr>
+        </table>
+        <div class="sub" style="margin-top:8px">Demo definitions chosen for illustration. Not clinically validated. An event needs the combination to hold for 3 consecutive minutes (5-minute average of each vital).</div>
+      </details>
+    </section>
+  </div>
+</div>
+
+<footer>
+  Simulated data only. Baseline vitals come from the synforecast VitalSignsGenerator ("healthy" profile); the deteriorations, the abrupt event and the dropout are scripted by the demo author. Nothing here is real patient data or clinical advice.
+</footer>
+
+<div class="overlay" id="overlay"></div>
+<div class="panel" id="panel"></div>
+
+<script>
+/* ============================================================
+   Config
+   ============================================================ */
+const DATA_URL = "stream.json";   // later: replace with the GitHub raw URL of stream.json
+const CFG = { H:30, SM:5, SLW:25, PG:0.6, PERSIST:2, HOLD:10, COOL:15, EVRUN:3, EVOFF:10, STALE:8, WATCH:45, WARM:120 };
+let TICK_MS = 500;
+
+const VITALS = {
+  hr:   { label:"Heart rate",  unit:"bpm",   dec:0 },
+  sbp:  { label:"Systolic BP", unit:"mmHg",  dec:0 },
+  rr:   { label:"Resp. rate",  unit:"/min",  dec:0 },
+  spo2: { label:"SpO2",        unit:"%",     dec:0 },
+  temp: { label:"Temperature", unit:"°C", dec:1 },
+};
+const VKEYS = Object.keys(VITALS);
+// op: direction of the event condition; T: trigger; b: "normal" reference used to measure how close a vital is
+const COMBOS = [
+  { id:"resp",   name:"Respiratory compromise",  comps:[{v:"spo2",op:"<=",T:92,b:97},{v:"rr",op:">=",T:22,b:14}] },
+  { id:"hemo",   name:"Hemodynamic instability", comps:[{v:"sbp",op:"<=",T:105,b:120},{v:"hr",op:">=",T:100,b:70}] },
+  { id:"htn",    name:"Hypertensive strain",     comps:[{v:"sbp",op:">=",T:160,b:125},{v:"hr",op:">=",T:100,b:70}] },
+  { id:"sepsis", name:"Sepsis-like pattern",     comps:[{v:"temp",op:">=",T:38.0,b:37.0},{v:"hr",op:">=",T:100,b:70},{v:"rr",op:">=",T:22,b:14}] },
+];
+const COMBO_BY_ID = Object.fromEntries(COMBOS.map(c=>[c.id,c]));
+
+const STATE_LABEL = { event:"Event", warning:"Warning", watch:"Watch", stable:"Stable", lost:"No signal" };
+const STATE_COLOR = { event:"var(--st-event)", warning:"var(--st-warn)", watch:"var(--st-watch)", stable:"var(--st-ok)", lost:"var(--st-lost)" };
+const STATE_RANK  = { event:0, warning:1, watch:2, stable:3, lost:4 };
+
+/* ============================================================
+   Helpers
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const clamp = (x,a,b) => Math.min(b, Math.max(a,x));
+const clock = t => { const h = Math.floor(t/60)%24, m = t%60; return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0"); };
+const sat  = (x,c) => c.op === "<=" ? x <= c.T : x >= c.T;
+const prox = (x,c) => clamp(c.op === ">=" ? (x-c.b)/(c.T-c.b) : (c.b-x)/(c.b-c.T), 0, 1);
+const fmt  = (x,v) => x === null || x === undefined ? "—" : x.toFixed(VITALS[v].dec);
+
+function icon(state){
+  const c = STATE_COLOR[state];
+  if(state === "event")   return `<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="M5.5 0.5 10.5 5.5 5.5 10.5 0.5 5.5Z" fill="${c}"/></svg>`;
+  if(state === "warning") return `<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="M5.5 0.8 10.6 10 0.4 10Z" fill="${c}"/></svg>`;
+  if(state === "watch")   return `<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><circle cx="5.5" cy="5.5" r="4.2" fill="${c}"/></svg>`;
+  if(state === "stable")  return `<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><circle cx="5.5" cy="5.5" r="4.2" fill="none" stroke="${c}" stroke-width="2"/></svg>`;
+  return `<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><circle cx="5.5" cy="5.5" r="4.2" fill="none" stroke="${c}" stroke-width="1.5" stroke-dasharray="2 2"/></svg>`;
+}
+function pill(state){ return `<span class="pill s-${state}">${icon(state)}${STATE_LABEL[state]}</span>`; }
+
+/* ============================================================
+   State
+   ============================================================ */
+let STREAM = null, patients = [], tick = 0, now = -1, timer = null, paused = false, ended = false;
+let openId = null, filter = "all";
+const LOG = [];
+const STATS = { events:0, warned:0, leads:[], sudden:0, expired:0 };
+
+function newCombo(){ return { run:0, inev:false, off:0, ws:null, wl:null, cool:-1, pc:0, evStart:null, pn:0, pp:0, eta:null, score:0, slopes:null }; }
+function newPatient(rec){
+  const p = { id:rec.id, name:rec.name, rec, raw:{}, sm:{}, score:[], state:"stable", lastUpdate:-1, lost:false, lead:null, marks:[], cs:{} };
+  VKEYS.forEach(v => { p.raw[v] = []; p.sm[v] = []; });
+  COMBOS.forEach(c => p.cs[c.id] = newCombo());
+  p.lead = COMBOS[0];
+  return p;
+}
+
+function addLog(e){
+  LOG.unshift(e); if(LOG.length > 120) LOG.pop();
+}
+
+/* ============================================================
+   Early-warning engine (runs once per minute of recorded data)
+   ============================================================ */
+function smoothAt(p,v,t){
+  let s = 0, n = 0;
+  for(let i = Math.max(0, t-CFG.SM+1); i <= t; i++){ const x = p.raw[v][i]; if(x !== null){ s += x; n++; } }
+  return n ? s/n : null;
+}
+function slopeAt(p,v,t){
+  const a = Math.max(0, t-CFG.SLW+1), xs = [], ys = [];
+  for(let i = a; i <= t; i++){ const y = p.sm[v][i]; if(y !== null){ xs.push(i); ys.push(y); } }
+  if(xs.length < 10) return null;
+  const mx = xs.reduce((s,x)=>s+x,0)/xs.length, my = ys.reduce((s,y)=>s+y,0)/ys.length;
+  let num = 0, den = 0;
+  for(let i = 0; i < xs.length; i++){ num += (xs[i]-mx)*(ys[i]-my); den += (xs[i]-mx)*(xs[i]-mx); }
+  return den ? num/den : 0;
+}
+
+function updateCombo(p,c,t){
+  const s = p.cs[c.id];
+  const x0 = c.comps.map(k => p.sm[k.v][t]);
+  const nowSat = c.comps.every((k,i) => sat(x0[i],k));
+  s.run = nowSat ? s.run+1 : 0;
+
+  if(s.run === CFG.EVRUN && !s.inev){
+    const onset = t-CFG.EVRUN+1;
+    s.inev = true; s.evStart = onset;
+    const lead = (s.ws !== null && s.ws < onset) ? onset - s.ws : null;
+    STATS.events++;
+    if(lead !== null){ STATS.warned++; STATS.leads.push(lead); } else STATS.sudden++;
+    addLog({ t, pid:p.id, type:"event", combo:c.name, lead });
+    p.marks.push({ t:onset, type:"event" });
+    s.ws = null; s.wl = null;
+  }
+  if(s.inev){
+    if(!nowSat){ s.off++; if(s.off >= CFG.EVOFF){ s.inev = false; s.off = 0; s.run = 0; s.evStart = null; } }
+    else s.off = 0;
+    s.pn = 1; s.pp = 1; s.eta = 0; s.score = 100;
+    return;
+  }
+
+  // prediction from the current trend
+  const pn = Math.min(...c.comps.map((k,i) => prox(x0[i],k)));
+  let pp = pn, eta = null, slopes = null;
+  if(t >= CFG.SLW){
+    const sl = c.comps.map(k => slopeAt(p,k.v,t));
+    if(sl.every(x => x !== null)){
+      slopes = sl;
+      pp = Math.min(...c.comps.map((k,i) => prox(x0[i] + sl[i]*CFG.H, k)));
+      for(let h = 1; h <= CFG.H; h++){
+        if(c.comps.every((k,i) => sat(x0[i] + sl[i]*h, k))){ eta = h; break; }
+      }
+    }
+  }
+  s.pn = pn; s.pp = pp; s.eta = eta; s.slopes = slopes;
+  s.score = 100*(0.5*pn + 0.5*pp);
+
+  const rawWarn = t >= CFG.SLW && !nowSat && t >= s.cool && eta !== null && pn >= CFG.PG;
+  s.pc = rawWarn ? s.pc+1 : 0;
+  const warnNow = rawWarn && s.pc >= CFG.PERSIST;
+  if(warnNow){
+    s.wl = t;
+    if(s.ws === null){
+      s.ws = t;
+      addLog({ t, pid:p.id, type:"warn", combo:c.name, eta, score:Math.round(s.score) });
+      p.marks.push({ t, type:"warn" });
+    }
+  } else if(s.ws !== null && t - s.wl >= CFG.HOLD){
+    addLog({ t, pid:p.id, type:"expired", combo:c.name });
+    p.marks.push({ t:s.ws, type:"expired" });
+    STATS.expired++;
+    s.ws = null; s.wl = null; s.cool = t + CFG.COOL;
+  }
+}
+
+const EXTRA_DROPOUTS = { 1:[[140,175],[800,840]], 4:[[300,325],[1100,1130]], 9:[[450,480],[1200,1225]], 10:[[900,935]] };
+function inExtraDropout(id,t){ return (EXTRA_DROPOUTS[id]||[]).some(([a,b]) => t >= a && t < b); }
+
+function stepPatient(p,t){
+  const rec = p.rec;
+  const missing = rec.hr[t] === null || rec.hr[t] === undefined || inExtraDropout(p.id,t);
+  VKEYS.forEach(v => p.raw[v][t] = missing ? null : rec[v][t]);
+  VKEYS.forEach(v => p.sm[v][t] = missing ? null : smoothAt(p,v,t));
+  if(!missing) p.lastUpdate = t;
+
+  const wasLost = p.lost;
+  p.lost = (t - p.lastUpdate) > CFG.STALE;
+  if(p.lost && !wasLost) addLog({ t, pid:p.id, type:"lost" });
+  if(!p.lost && wasLost) addLog({ t, pid:p.id, type:"restored" });
+
+  if(!missing) COMBOS.forEach(c => updateCombo(p,c,t));
+
+  // patient-level score & state
+  let best = COMBOS[0], bs = -1, anyEv = false, anyWarn = false;
+  COMBOS.forEach(c => {
+    const s = p.cs[c.id];
+    if(s.inev) anyEv = true;
+    if(s.ws !== null) anyWarn = true;
+    if(s.score > bs){ bs = s.score; best = c; }
+  });
+  p.lead = best;
+  p.score[t] = missing ? null : Math.round(Math.max(0,bs));
+  const sc = p.score[t] === null ? (p.score[t-1] ?? 0) : p.score[t];
+  p.state = p.lost ? "lost" : anyEv ? "event" : anyWarn ? "warning" : sc >= CFG.WATCH ? "watch" : "stable";
+}
+function stepAll(t){ patients.forEach(p => stepPatient(p,t)); now = t; }
+
+/* ============================================================
+   Rendering: watchlist, stats, log
+   ============================================================ */
+function lastVal(p,v){ for(let i = now; i >= 0; i--){ const x = p.raw[v][i]; if(x !== null && x !== undefined) return x; } return null; }
+function curScore(p){ for(let i = now; i >= 0; i--){ const x = p.score[i]; if(x !== null && x !== undefined) return x; } return 0; }
+
+function sparkline(p){
+  const W = 120, Hh = 30, n = 120, a = Math.max(0, now-n+1);
+  const pts = [];
+  for(let i = a; i <= now; i++){
+    const y = p.score[i];
+    if(y === null || y === undefined) continue;
+    pts.push(`${((i-a)/(n-1)*W).toFixed(1)},${(Hh-2-(y/100)*(Hh-4)).toFixed(1)}`);
+  }
+  const col = p.state === "lost" ? "#b4b9be" : "#257de0";
+  const yw = (Hh-2-(CFG.WATCH/100)*(Hh-4)).toFixed(1);
+  return `<svg width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Score over the last 2 hours">
+    <line x1="0" x2="${W}" y1="${yw}" y2="${yw}" stroke="#e4e7ea" stroke-dasharray="3 3"/>
+    <polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+
+function predictionCell(p){
+  const lc = p.lead, s = p.cs[lc.id];
+  if(p.state === "lost") return `<div class="pt muted">Prediction paused</div><div class="pe">Last reading ${now-p.lastUpdate} min ago</div>`;
+  if(p.state === "event"){
+    const ev = COMBOS.find(c => p.cs[c.id].inev);
+    return `<div class="pt">${ev.name}</div><div class="pe strong">In progress since ${clock(p.cs[ev.id].evStart)}</div>`;
+  }
+  if(p.state === "warning"){
+    const wc = COMBOS.filter(c => p.cs[c.id].ws !== null).sort((a,b) => p.cs[b.id].score - p.cs[a.id].score)[0];
+    const e = p.cs[wc.id].eta;
+    return `<div class="pt">${wc.name}</div><div class="pe strong">${e !== null ? "predicted in ~"+e+" min" : "warning still active"}</div>`;
+  }
+  if(p.state === "watch") return `<div class="pt">${lc.name}</div><div class="pe">Approaching, no event predicted yet</div>`;
+  return `<div class="pt muted">No event predicted</div><div class="pe">Next 30 min</div>`;
+}
+
+function sortKey(p){
+  const lc = p.cs[p.lead.id];
+  if(p.state === "warning"){
+    const etas = COMBOS.filter(c => p.cs[c.id].ws !== null).map(c => p.cs[c.id].eta ?? 99);
+    return Math.min(...etas);
+  }
+  return -curScore(p) + (lc.eta ?? 0)*0;
+}
+
+function renderList(){
+  const counts = { all:patients.length, event:0, warning:0, watch:0, stable:0, lost:0 };
+  patients.forEach(p => counts[p.state]++);
+  $("filters").innerHTML = ["all","event","warning","watch","stable","lost"].map(k =>
+    `<button class="fchip ${filter===k?"on":""}" data-f="${k}">${k==="all"?"All":STATE_LABEL[k]}<span class="n">${counts[k]}</span></button>`).join("");
+  $("filters").querySelectorAll(".fchip").forEach(b => b.onclick = () => { filter = b.dataset.f; renderList(); });
+
+  const list = patients.filter(p => filter === "all" || p.state === filter)
+    .sort((a,b) => (STATE_RANK[a.state]-STATE_RANK[b.state]) || (sortKey(a)-sortKey(b)));
+  if(!list.length){ $("rows").innerHTML = `<div class="empty">No patients in this state right now.</div>`; return; }
+  $("rows").innerHTML = list.map(p => {
+    const sc = curScore(p), lost = p.state === "lost";
+    const vit = `HR ${fmt(lastVal(p,"hr"),"hr")} &middot; SpO2 ${fmt(lastVal(p,"spo2"),"spo2")} &middot; RR ${fmt(lastVal(p,"rr"),"rr")} &middot; BP ${fmt(lastVal(p,"sbp"),"sbp")}`;
+    return `<div class="row s-${p.state}" data-id="${p.id}">
+      <div>${pill(p.state)}</div>
+      <div><div class="nm">${p.name}</div><div class="sub tnum">${vit}</div></div>
+      <div>${predictionCell(p)}</div>
+      <div class="scorecell">${lost ? `<span class="muted">&mdash;</span>` : `<div class="bar"><span style="width:${sc}%"></span></div><b class="mono">${sc}</b>`}</div>
+      <div>${sparkline(p)}</div>
+    </div>`;
+  }).join("");
+  $("rows").querySelectorAll(".row").forEach(r => r.onclick = () => openPatient(+r.dataset.id));
+}
+
+function renderStats(){
+  const med = STATS.leads.length ? [...STATS.leads].sort((a,b)=>a-b)[Math.floor((STATS.leads.length-1)/2)] : null;
+  $("stats").innerHTML = `
+    <div class="stat"><div class="v mono">${STATS.events}</div><div class="k">Events confirmed</div></div>
+    <div class="stat"><div class="v mono">${STATS.warned}</div><div class="k">Warned in advance</div><div class="d">${med !== null ? "median lead time "+med+" min" : "no lead time yet"}</div></div>
+    <div class="stat"><div class="v mono">${STATS.sudden}</div><div class="k">No prior warning</div><div class="d">sudden onset, no trend to read</div></div>
+    <div class="stat"><div class="v mono">${STATS.expired}</div><div class="k">Warnings that expired</div><div class="d">no event followed</div></div>`;
+}
+
+function logText(e){
+  const p = patients.find(x => x.id === e.pid);
+  const n = `<b>${p.name}</b>`;
+  if(e.type === "warn")     return { st:"warning", tx:`${n}: ${e.combo} predicted${e.eta ? " within ~"+e.eta+" min" : ""}`, sb:`Early-warning score ${e.score}` };
+  if(e.type === "event")    return { st:"event", tx:`${n}: ${e.combo} confirmed`, sb: e.lead !== null ? `Warned ${e.lead} min earlier` : `No prior warning (sudden onset)`, cls: e.lead === null ? "sudden" : "" };
+  if(e.type === "expired")  return { st:"watch", tx:`${n}: warning expired, no event followed`, sb:e.combo };
+  if(e.type === "lost")     return { st:"lost", tx:`${n}: signal lost`, sb:"Prediction paused. A dropout is not scored as a clinical event: it needs a check." };
+  return { st:"stable", tx:`${n}: signal restored`, sb:"Prediction resumed" };
+}
+function renderLog(){
+  if(!LOG.length){ $("log").innerHTML = `<div class="empty">Nothing yet.</div>`; return; }
+  $("log").innerHTML = LOG.slice(0,60).map(e => {
+    const r = logText(e);
+    return `<div class="log ${r.cls||""}" data-id="${e.pid}"><div class="tm mono">${clock(e.t)}</div><div style="padding-top:4px">${icon(r.st)}</div><div><div class="tx">${r.tx}</div><div class="sb">${r.sb}</div></div></div>`;
+  }).join("");
+  $("log").querySelectorAll(".log").forEach(r => r.onclick = () => openPatient(+r.dataset.id));
+}
+
+/* ============================================================
+   Side panel
+   ============================================================ */
+let charts = { score:null, v:[] }, panelCombo = null;
+
+const forecastBand = { id:"forecastBand", beforeDatasetsDraw(chart){
+  const nx = chart.options.nowX; if(nx === undefined || nx === null) return;
+  const { ctx, chartArea, scales:{ x } } = chart; const x0 = x.getPixelForValue(nx);
+  if(x0 >= chartArea.right) return;
+  ctx.save(); ctx.fillStyle = "rgba(37,125,224,0.06)";
+  ctx.fillRect(x0, chartArea.top, chartArea.right-x0, chartArea.bottom-chartArea.top);
+  ctx.fillStyle = "#666"; ctx.font = "10px system-ui"; ctx.fillText("next 30 min", x0+4, chartArea.top+11); ctx.restore();
+}};
+
+function openPatient(id){
+  openId = id; panelCombo = null;
+  const p = patients.find(x => x.id === id);
+  $("panel").innerHTML = `
+    <div class="ph">
+      <button class="back" onclick="closePatient()">&larr; Close</button>
+      <h3><span>${p.name}</span><span id="pState"></span></h3>
+      <div class="sub">Simulated patient &middot; no real data</div>
+    </div>
+    <div class="sec"><h4>Prediction</h4><div id="pHead"></div></div>
+    <div class="sec"><h4>Why: what the combination is waiting for</h4><div id="pWhy"></div></div>
+    <div class="sec">
+      <h4>Early-warning score &middot; last 3 hours</h4>
+      <div class="legend">
+        <span class="lg"><span class="sw" style="border-color:var(--series-1)"></span>score</span>
+        <span class="lg"><span class="sw dash" style="border-color:#d28e05"></span>watch level (${CFG.WATCH})</span>
+        <span class="lg">${icon("warning")} warning issued</span>
+        <span class="lg">${icon("event")} event confirmed</span>
+        <span class="lg"><svg width="11" height="11" viewBox="0 0 11 11"><path d="M2 2 9 9M9 2 2 9" stroke="#8a8f94" stroke-width="1.8"/></svg> warning expired</span>
+      </div>
+      <div class="cwrap tall"><canvas id="cScore"></canvas></div>
+    </div>
+    <div class="sec" style="border-bottom:none">
+      <h4>Vitals behind the leading combination</h4>
+      <div class="legend">
+        <span class="lg"><span class="sw" style="border-color:var(--raw)"></span>reading</span>
+        <span class="lg"><span class="sw" style="border-color:var(--series-1)"></span>5-min average</span>
+        <span class="lg"><span class="sw dash" style="border-color:var(--st-event)"></span>event trigger</span>
+        <span class="lg"><span class="sw dot" style="border-color:var(--series-2)"></span>projection from current trend</span>
+      </div>
+      <div id="pVitals"></div>
+    </div>`;
+  $("overlay").classList.add("open"); $("panel").classList.add("open");
+  buildScoreChart(); updatePanel();
+}
+function closePatient(){
+  openId = null; destroyCharts();
+  $("overlay").classList.remove("open"); $("panel").classList.remove("open");
+}
+$("overlay").addEventListener("click", closePatient);
+function destroyCharts(){ if(charts.score){ charts.score.destroy(); charts.score = null; } charts.v.forEach(c => c.destroy()); charts.v = []; }
+
+const baseOpts = { responsive:true, maintainAspectRatio:false, animation:false, parsing:false,
+  interaction:{ mode:"nearest", axis:"x", intersect:false },
+  plugins:{ legend:{display:false}, tooltip:{ filter:i => !String(i.dataset.label).startsWith("_"),
+    callbacks:{ title:items => items.length ? "Simulated "+clock(Math.round(items[0].parsed.x)) : "" } } } };
+const xTicks = { type:"linear", grid:{color:"#f0f2f3"}, ticks:{ font:{size:10}, color:"#666", maxTicksLimit:7, callback:v => clock(Math.round(v)) } };
+
+function buildScoreChart(){
+  if(!window.Chart) return;
+  charts.score = new Chart($("cScore"), { type:"line",
+    data:{ datasets:[
+      { label:"Score", data:[], borderColor:"#257de0", borderWidth:2, pointRadius:0, tension:0.25, spanGaps:false },
+      { label:"_watch", data:[], borderColor:"#d28e05", borderDash:[4,3], borderWidth:1, pointRadius:0 },
+      { label:"Warning issued", data:[], showLine:false, pointStyle:"triangle", pointRadius:7, pointBackgroundColor:"#f18a59", pointBorderColor:"#fff", pointBorderWidth:2 },
+      { label:"Event confirmed", data:[], showLine:false, pointStyle:"rectRot", pointRadius:8, pointBackgroundColor:"#dc3c3d", pointBorderColor:"#fff", pointBorderWidth:2 },
+      { label:"Warning expired", data:[], showLine:false, pointStyle:"crossRot", pointRadius:6, borderColor:"#8a8f94", pointBorderColor:"#8a8f94", pointBorderWidth:2 },
+    ]},
+    options:{ ...baseOpts, scales:{ x:{...xTicks}, y:{ min:0, max:100, grid:{color:"#f0f2f3"}, ticks:{font:{size:10},color:"#666"} } } } });
+}
+
+function buildVitalCharts(combo){
+  charts.v.forEach(c => c.destroy()); charts.v = [];
+  $("pVitals").innerHTML = combo.comps.map((k,i) => `
+    <div class="vlabel"><span>${VITALS[k.v].label} &middot; event at ${k.op === "<=" ? "&le;" : "&ge;"} ${k.T} ${VITALS[k.v].unit}</span><b class="mono" id="vNow${i}"></b></div>
+    <div class="cwrap"><canvas id="cV${i}"></canvas></div>`).join("");
+  if(!window.Chart) return;
+  combo.comps.forEach((k,i) => {
+    charts.v.push(new Chart($("cV"+i), { type:"line", plugins:[forecastBand],
+      data:{ datasets:[
+        { label:"Reading", data:[], borderColor:"#b4b9be", borderWidth:1, pointRadius:0, spanGaps:false },
+        { label:"5-min average", data:[], borderColor:"#257de0", borderWidth:2, pointRadius:0, tension:0.25, spanGaps:false },
+        { label:"_trigger", data:[], borderColor:"#dc3c3d", borderDash:[5,3], borderWidth:1.5, pointRadius:0 },
+        { label:"Projection", data:[], borderColor:"#f47230", borderDash:[2,3], borderWidth:2, pointRadius:0 },
+      ]},
+      options:{ ...baseOpts, nowX:null, scales:{ x:{...xTicks}, y:{ grid:{color:"#f0f2f3"}, ticks:{font:{size:10},color:"#666"} } } } }));
+  });
+}
+
+function seriesOf(arr,a,b){ const out = []; for(let i = a; i <= b; i++){ const y = arr[i]; out.push({ x:i, y:(y === null || y === undefined) ? null : y }); } return out; }
+
+function whyTable(p,combo){
+  const s = p.cs[combo.id];
+  const rows = combo.comps.map((k,i) => {
+    const x = p.sm[k.v][now] ?? lastVal(p,k.v), pr = x === null ? 0 : prox(x,k);
+    const slope = s.slopes ? s.slopes[i] : null;
+    const met = x !== null && sat(x,k);
+    let trend = "—", reach = "—";
+    if(slope !== null){
+      const per10 = slope*10;
+      trend = `${per10 >= 0 ? "+" : ""}${per10.toFixed(VITALS[k.v].dec === 0 ? 1 : 2)} / 10 min`;
+      if(met) reach = `<span class="met">already met</span>`;
+      else {
+        const toward = k.op === ">=" ? slope > 0 : slope < 0;
+        const mins = toward ? (k.T - x)/slope : null;
+        reach = (mins !== null && mins > 0 && mins <= 240) ? `~${Math.round(mins)} min` : `<span class="muted">not on trend</span>`;
+      }
+    } else if(met) reach = `<span class="met">already met</span>`;
+    return `<tr><td>${VITALS[k.v].label}</td><td class="mono">${fmt(x,k.v)} ${VITALS[k.v].unit}</td><td class="mono">${k.op === "<=" ? "&le;" : "&ge;"} ${k.T}</td>
+      <td><div class="bar"><span style="width:${Math.round(pr*100)}%"></span></div></td><td class="mono">${trend}</td><td>${reach}</td></tr>`;
+  }).join("");
+  return `<div class="sub" style="margin-bottom:6px"><b style="color:var(--text)">${combo.name}</b>: every condition below must be met at the same time.</div>
+    <table class="why"><tr><th>Vital (5-min avg)</th><th>Now</th><th>Trigger</th><th>Progress</th><th>Trend</th><th>Reaches trigger</th></tr>${rows}</table>`;
+}
+
+function updatePanel(){
+  if(openId === null) return;
+  const p = patients.find(x => x.id === openId);
+  $("pState").innerHTML = pill(p.state);
+
+  const lc = p.lead;
+  let head, sub;
+  const warned = COMBOS.filter(c => p.cs[c.id].ws !== null).sort((a,b) => p.cs[b.id].score - p.cs[a.id].score)[0];
+  const evc = COMBOS.find(c => p.cs[c.id].inev);
+  if(p.state === "lost"){ head = "No signal"; sub = `Last reading ${now-p.lastUpdate} min ago. Prediction is paused and the score is not updated. A dropout can be a fall, a device fault, or nothing: it needs a check, not an automatic escalation.`; }
+  else if(p.state === "event"){ head = `${evc.name} in progress`; sub = `Event conditions have held since ${clock(p.cs[evc.id].evStart)}.`; }
+  else if(p.state === "warning"){ const e = p.cs[warned.id].eta; head = `${warned.name} ${e !== null ? "predicted in ~"+e+" min" : "predicted"}`; sub = `Warning raised ${now - p.cs[warned.id].ws} min ago. Early-warning score ${curScore(p)}.`; }
+  else if(p.state === "watch"){ head = `Watch: moving toward ${lc.name.toLowerCase()}`; sub = `Early-warning score ${curScore(p)}. No event predicted within 30 min yet.`; }
+  else { head = "No event predicted in the next 30 min"; sub = `Early-warning score ${curScore(p)}.`; }
+  $("pHead").innerHTML = `<div class="headline">${head}</div><div class="hl-sub">${sub}</div>`;
+
+  const showCombo = evc || (warned) || lc;
+  $("pWhy").innerHTML = whyTable(p, showCombo);
+
+  // score chart
+  if(charts.score){
+    const a = Math.max(0, now-180), c = charts.score;
+    c.data.datasets[0].data = seriesOf(p.score,a,now);
+    c.data.datasets[1].data = [{x:a,y:CFG.WATCH},{x:now+1,y:CFG.WATCH}];
+    const mk = type => p.marks.filter(m => m.type === type && m.t >= a).map(m => ({ x:m.t, y: type === "event" ? 100 : (p.score[m.t] ?? 0) }));
+    c.data.datasets[2].data = mk("warn"); c.data.datasets[3].data = mk("event"); c.data.datasets[4].data = mk("expired");
+    c.options.scales.x.min = a; c.options.scales.x.max = Math.max(now+1, a+30);
+    c.update("none");
+  }
+
+  // vitals charts follow the combination that matters most right now
+  if(panelCombo !== showCombo.id){ panelCombo = showCombo.id; buildVitalCharts(showCombo); }
+  const s = p.cs[showCombo.id];
+  const a = Math.max(0, now-90), b = now + CFG.H;
+  showCombo.comps.forEach((k,i) => {
+    const el = $("vNow"+i); if(el) el.textContent = fmt(lastVal(p,k.v),k.v) + " " + VITALS[k.v].unit;
+    const c = charts.v[i]; if(!c) return;
+    c.data.datasets[0].data = seriesOf(p.raw[k.v],a,now);
+    c.data.datasets[1].data = seriesOf(p.sm[k.v],a,now);
+    c.data.datasets[2].data = [{x:a,y:k.T},{x:b,y:k.T}];
+    const x = p.sm[k.v][now], sl = s.slopes ? s.slopes[i] : null;
+    c.data.datasets[3].data = (x !== null && sl !== null && !p.lost) ? [{x:now,y:x},{x:b,y:x+sl*CFG.H}] : [];
+    c.options.nowX = now; c.options.scales.x.min = a; c.options.scales.x.max = b;
+    c.update("none");
+  });
+}
+
+/* ============================================================
+   Playback
+   ============================================================ */
+function renderAll(){
+  $("clockT").textContent = clock(Math.max(0,now));
+  renderList(); renderStats(); renderLog(); updatePanel();
+}
+function loop(){
+  if(paused || ended) return;
+  if(tick >= STREAM.minutes){ ended = true; setLive("End of the recorded day", true); $("btnPlay").textContent = "Restart"; return; }
+  stepAll(tick); tick++; renderAll();
+}
+function setLive(text, off){ $("liveText").textContent = text; $("liveDot").classList.toggle("paused", !!off); }
+function startTimer(){ clearInterval(timer); timer = setInterval(loop, TICK_MS); }
+
+function restart(){
+  closePatient();
+  patients = STREAM.patients.map(newPatient); LOG.length = 0;
+  STATS.events = STATS.warned = STATS.sudden = STATS.expired = 0; STATS.leads = [];
+  tick = 0; now = -1; ended = false; paused = false; filter = "all";
+  for(let t = 0; t < CFG.WARM; t++){ stepAll(t); } tick = CFG.WARM;
+  $("btnPlay").textContent = "Pause"; setLive("Replaying simulated stream", false);
+  renderAll(); startTimer();
+}
+
+$("btnPlay").onclick = () => {
+  if(ended){ restart(); return; }
+  paused = !paused; $("btnPlay").textContent = paused ? "Play" : "Pause";
+  setLive(paused ? "Paused" : "Replaying simulated stream", paused);
+};
+document.querySelectorAll("[data-speed]").forEach(b => b.onclick = () => {
+  TICK_MS = +b.dataset.speed;
+  document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x === b));
+  startTimer();
+});
+
+function startDashboard(data){
+  STREAM = { minutes:data.meta.minutes, patients:data.patients };
+  $("loadBanner").style.display = "none";
+  restart();
+}
+function showLoadError(msg){
+  const b = $("loadBanner"); b.style.display = "block";
+  b.innerHTML = `<strong>Could not load the data file (${msg}).</strong> Choose <code>stream.json</code> manually: <input type="file" id="streamFile" accept=".json">`;
+  $("streamFile").addEventListener("change", e => {
+    const f = e.target.files[0]; if(!f) return;
+    f.text().then(t => startDashboard(JSON.parse(t))).catch(err => showLoadError(err.message));
+  });
+}
+fetch(DATA_URL).then(r => { if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+  .then(startDashboard).catch(err => showLoadError(err.message));
+</script>
+</body>
+</html>
